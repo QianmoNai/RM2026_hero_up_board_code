@@ -1,23 +1,12 @@
 # basic_framework for DM-MC02 
 
-为基于H723VGT6主控的达妙MC02开发板移植的湖大跃鹿战队电控通用嵌入式框架。
+为福州大学浮舟湿地战队英雄兵种上层板设计。
 
-主要改动有：修改BSP层，如设置FDCAN兼容CAN2.0标准的设置、适配M7内核的DSP库等。
-
-目前还没适配：Flash模块和USB模块，因此在Makefile里去掉了相关编译选项。
-
-原始仓库的Gitee链接：https://gitee.com/hnuyuelurm/basic_framework
-
-达妙MC-02开发板资料仓库链接：https://gitee.com/kit-miao/dm-mc02
-
-如果要使用JLink调试，建议采用JLink V9以上版本，因为V7或OB版本不支持H7系列MCU的调试。V8暂未测试。
-
-联系方式：QQ 2609008122
+联系方式：QQ 2275012286
 
 以下是原来的框架说明：
 
 ------
-
 
 # YueLu2022/2023 EC basic_framework-dev
 湖南大学RoboMaster跃鹿战队2022-2023电控通用嵌入式框架。
@@ -246,7 +235,7 @@ app、module和bsp都有相应的rtos任务。其中bsp为创建任务提供了�
 
 - 有高速变量查看和数据记录、多路数据可视化的需求（如进行pid参数整定、查找难以定位的bug）时，使用**Segger Ozone**。
 - FreeMaster也可以作为调试的备选项。
-- 基本的、日常性能分析可以通过`bsp_dwt`完成。若要分析关于任务运行和每个函数执行的详细信息和时间，推荐使用**Segger Systemviewer**。
+- 基本的、日常性能分析可以通过`bsp_dwt`完成。若要分析关于任务运行和每个函数执行的详细信息和时间，推荐使用**Segger Systemviewer**.
 
 
 

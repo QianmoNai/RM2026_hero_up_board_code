@@ -376,18 +376,23 @@ void DMMotorTask(void const *argument)
             {
                 //得控恢复
                 if(motor->stop_flag == MOTOR_STOP)
-                {protect_flag==0;}
+                {protect_flag=0;}
 
                 //过载保护
-                if(motor->measure.torque>8)
+                if(motor->measure.torque>9)
                 {protect_flag_count++;protect_flag=1;}
+
+                if (set>12.5664)
+                {set-=25.1328f;}
+                else if(set<-12.5664)
+                {set+=25.1328f;}
 
                 float motor_measure_position=motor->measure.position;
                 err=set-motor_measure_position;
-                if(err>12.5664)
-                {err-=25.1328;}
-                else if(err<-12.5664)
-                {err+=25.1328;}
+                if(err>12.6)
+                {err-=25.1328f;}
+                else if(err<-12.6)
+                {err+=25.1328f;}
                 speed_ref=PIDCalculate(&motor->angle_PID, 0, err)*10;
                 loader_angle_feedback=speed_ref;
 
@@ -442,6 +447,9 @@ void DMMotorTask(void const *argument)
             // 力矩控制模式
             set3= motor->pid_ref;
             speed_ref=PIDCalculate(&motor->angle_PID, motor->measure.position, set3);
+            pitch_1_angle_feedback=speed_ref;
+
+            set3=PIDCalculate(&motor->speed_PID, motor->measure.velocity, set3);
             
             LIMIT_MIN_MAX(set, DM_T_MIN, DM_T_MAX);
             motor_send_mailbox.position_des = float_to_uint(0, DM_P_MIN, DM_P_MAX, 16);

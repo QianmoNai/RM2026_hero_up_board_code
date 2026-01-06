@@ -14,6 +14,8 @@
 #include "bsp_log.h"
 
 #include "main.h"
+#include "transfer_image.h"
+#include <string.h> // 添加string.h以使用memcpy函数
 
 
 // 私有宏,自动将编码器转换成角度值
@@ -34,6 +36,8 @@ Chassis_Ctrl_Cmd_s chassis_cmd_send;      // 发送给底盘应用的信息,包�
 Chassis_Upload_Data_s chassis_fetch_data; // 从底盘应用接收的反馈信息信息,底盘功率枪口热量与底盘运动状态等
 
 static RC_ctrl_t *rc_data;              // 遥控器数据,初始化时返回
+static Image_RC_ctrl_t *image_rc_data;  // 图传遥控器的数据,初始化时返回
+
 static Vision_Recv_s *vision_recv_data; // 视觉接收数据指针,初始化时返回
 static Vision_Send_s vision_send_data;  // 视觉发送数据
 
@@ -51,6 +55,8 @@ static Robot_Status_e robot_state; // 机器人整体工作状态
 
 BMI088Instance *bmi088_test; // 云台IMU
 BMI088_Data_t bmi088_data;
+
+uint8_t remote_flag=0;
 
 // void can3_mc02_receive_callback(CANInstance* instance) {
 //     // 在这里处理接收到的数据
@@ -77,10 +83,36 @@ BMI088_Data_t bmi088_data;
 //         printf("Failed to register CAN3 receiver\n");
 //     }
 // }
+RC_ctrl_t image_rc_data_To_rc_data_t(Image_RC_ctrl_t *image_rc_data)
+{
+    RC_ctrl_t rc_data;
+    rc_data.rc.dial=image_rc_data->rc.dial;
+    rc_data.rc.rocker_l_=image_rc_data->rc.rocker_l_x;
+    rc_data.rc.rocker_l1=image_rc_data->rc.rocker_l_y;
+    rc_data.rc.rocker_r_=image_rc_data->rc.rocker_r_x;
+    rc_data.rc.rocker_r1=image_rc_data->rc.rocker_r_y;
+    switch (image_rc_data->rc.switch_sw)
+    {
+    case 0x01:
+        rc_data.rc.switch_right = 1;
+        break;
+    case 0x02:
+        rc_data.rc.switch_right = 3;
+        break;
+    case 0x03:
+        rc_data.rc.switch_right = 2;
+        break;
+    }
+    if(image_rc_data->rc.trigger)
+    {rc_data.rc.dial=500;}
+    return rc_data;
+}
+
+
 void RobotCMDInit()
 {
+    image_rc_data = TransferImageInit(&huart1);
     rc_data = RemoteControlInit(&huart5);   // 修改为对应串口,注意如果是自研板dbus协议串口需选用添加了反相器的那个
-    rc_data->mouse.x = 0; //丢控标志数
     vision_recv_data = VisionInit(&huart9); // 视觉通信串口
 
     gimbal_cmd_pub = PubRegister("gimbal_cmd", sizeof(Gimbal_Ctrl_Cmd_s));
@@ -160,6 +192,7 @@ static void CalcOffsetAngle()
  *
  */
 
+static uint8_t change_flag=0;//控制摩擦轮模式切换
 static void RemoteControlSet()
 {
     // 控制底盘和云台运行模式,云台待添加,云台是否始终使用IMU数据?
@@ -219,7 +252,7 @@ static void RemoteControlSet()
         ; // 弹舱舵机控制,待添加servo_motor模块,关闭
 
 
-    static uint8_t change_flag=0;
+
     shoot_cmd_send.shoot_mode = SHOOT_ON;
 
     // 摩擦轮控制,拨轮向上打为负,向下为正
@@ -232,7 +265,7 @@ static void RemoteControlSet()
     } // 向上超过500,开关闭摩擦轮
     // else if((int)rc_data[TEMP].rc.dial < -100 && shoot_cmd_send.friction_mode == FRICTION_ON)//拨单盘控制
     // {shoot_cmd_send.load_mode = LOAD_REVERSE;}    
-    else if((int)rc_data[TEMP].rc.dial > 100 && shoot_cmd_send.friction_mode == FRICTION_ON)
+    else if((int)rc_data[TEMP].rc.dial>100  && shoot_cmd_send.friction_mode == FRICTION_ON)
     {shoot_cmd_send.load_mode = LOAD_1_BULLET;}
 
     if(rc_data[TEMP].rc.dial > -20 && rc_data[TEMP].rc.dial < 20)//不操作
@@ -254,11 +287,21 @@ static void RemoteControlSet()
  */
 static void MouseKeySet()
 {
-    chassis_cmd_send.vx = rc_data[TEMP].key[KEY_PRESS].w * 300 - rc_data[TEMP].key[KEY_PRESS].s * 300; // 系数待测
-    chassis_cmd_send.vy = rc_data[TEMP].key[KEY_PRESS].s * 300 - rc_data[TEMP].key[KEY_PRESS].d * 300;
+    chassis_cmd_send.vx = rc_data[TEMP].key[KEY_PRESS].d * 2000 - rc_data[TEMP].key[KEY_PRESS].a * 2000; // 系数待测
+    chassis_cmd_send.vy = rc_data[TEMP].key[KEY_PRESS].w * 2000 - rc_data[TEMP].key[KEY_PRESS].s * 2000;
 
-    gimbal_cmd_send.yaw += (float)rc_data[TEMP].mouse.x / 660 * 10; // 系数待测
-    gimbal_cmd_send.pitch += (float)rc_data[TEMP].mouse.y / 660 * 10;
+    gimbal_cmd_send.yaw -= (float)rc_data[TEMP].mouse.x / 660 * 50; // 系数待测
+    gimbal_cmd_send.pitch -= (float)rc_data[TEMP].mouse.y / 660 * 0.1;
+
+    if(gimbal_cmd_send.yaw>=180)
+    {gimbal_cmd_send.yaw-=360;}
+    else if(gimbal_cmd_send.yaw<=-180)
+    {gimbal_cmd_send.yaw+=360;}
+
+    if(gimbal_cmd_send.pitch>=0)
+    {gimbal_cmd_send.pitch=0;}
+    else if(gimbal_cmd_send.pitch<=-0.7)
+    {gimbal_cmd_send.pitch=-0.7;}
 
     switch (rc_data[TEMP].key_count[KEY_PRESS][Key_Z] % 3) // Z键设置弹速
     {
@@ -272,21 +315,21 @@ static void MouseKeySet()
         shoot_cmd_send.bullet_speed = 30;
         break;
     }
-    switch (rc_data[TEMP].key_count[KEY_PRESS][Key_E] % 4) // E键设置发射模式
-    {
-    case 0:
-        shoot_cmd_send.load_mode = LOAD_STOP;
-        break;
-    case 1:
-        shoot_cmd_send.load_mode = LOAD_1_BULLET;
-        break;
-    case 2:
-        shoot_cmd_send.load_mode = LOAD_3_BULLET;
-        break;
-    default:
-        shoot_cmd_send.load_mode = LOAD_BURSTFIRE;
-        break;
-    }
+    // switch (rc_data[TEMP].key_count[KEY_PRESS][Key_E] % 4) // E键设置发射模式
+    // {
+    // case 0:
+    //     shoot_cmd_send.load_mode = LOAD_STOP;
+    //     break;
+    // case 1:
+    //     shoot_cmd_send.load_mode = LOAD_1_BULLET;
+    //     break;
+    // case 2:
+    //     shoot_cmd_send.load_mode = LOAD_3_BULLET;
+    //     break;
+    // default:
+    //     shoot_cmd_send.load_mode = LOAD_BURSTFIRE;
+    //     break;
+    // }
     switch (rc_data[TEMP].key_count[KEY_PRESS][Key_R] % 2) // R键开关弹舱
     {
     case 0:
@@ -296,14 +339,15 @@ static void MouseKeySet()
         shoot_cmd_send.lid_mode = LID_CLOSE;
         break;
     }
+    shoot_cmd_send.shoot_mode = SHOOT_ON;
     switch (rc_data[TEMP].key_count[KEY_PRESS][Key_F] % 2) // F键开关摩擦轮
     {
-    case 0:
-        shoot_cmd_send.friction_mode = FRICTION_OFF;
-        break;
-    default:
-        shoot_cmd_send.friction_mode = FRICTION_ON;
-        break;
+    // case 0:
+    //     shoot_cmd_send.friction_mode = FRICTION_OFF;
+    //     break;
+    // default:
+    //     shoot_cmd_send.friction_mode = FRICTION_ON;
+    //     break;    
     }
     switch (rc_data[TEMP].key_count[KEY_PRESS][Key_C] % 4) // C键设置底盘速度
     {
@@ -330,6 +374,22 @@ static void MouseKeySet()
 
         break;
     }
+
+
+    if (rc_data[TEMP].key[KEY_PRESS].f && change_flag==0){
+        change_flag=1;
+        if(shoot_cmd_send.friction_mode == FRICTION_ON)
+        {shoot_cmd_send.friction_mode = FRICTION_OFF;}
+        else
+        {shoot_cmd_send.friction_mode = FRICTION_ON;}
+    }
+    else if(rc_data[TEMP].key[KEY_PRESS].f==0)
+    {change_flag=0;}
+
+    if(rc_data[TEMP].mouse.press_l  && shoot_cmd_send.friction_mode == FRICTION_ON)
+    {shoot_cmd_send.load_mode = LOAD_1_BULLET;}
+    else if(rc_data[TEMP].mouse.press_l==0)
+    {shoot_cmd_send.load_mode = LOAD_STOP;}
 }
 
 /**
@@ -364,6 +424,14 @@ static void EmergencyHandler()
 /* 机器人核心控制任务,200Hz频率运行(必须高于视觉发送频率) */
 void RobotCMDTask()
 { 
+    if(image_rc_data->rc.switch_sw!=0 && remote_flag==2)
+    {*rc_data=image_rc_data_To_rc_data_t(image_rc_data);}
+    if(image_rc_data->rc.key_stop)
+    {remote_flag=3;}
+    if(image_rc_data->rc.userkey_right)
+    {remote_flag=1;}
+    if(image_rc_data->rc.userkey_left)
+    {remote_flag=2;}
    // BMI088Acquire(bmi088_test,&bmi088_data) ;
     // 从其他应用获取回传数据
 #ifdef ONE_BOARD
@@ -377,7 +445,7 @@ void RobotCMDTask()
 
     // 根据gimbal的反馈值计算云台和底盘正方向的夹角,不需要传参,通过static私有变量完成
     CalcOffsetAngle();
-
+    
     if (rc_data[TEMP].rc.switch_right==0)//丢控保护
     {
         chassis_cmd_send.chassis_mode = CHASSIS_ZERO_FORCE;
@@ -388,6 +456,16 @@ void RobotCMDTask()
     if(rc_data[TEMP].rc.dial > -20 && rc_data[TEMP].rc.dial < 20)
     {shoot_cmd_send.shoot_mode = SHOOT_OFF;}
 
+    if(image_rc_data->rc.switch_sw!=0)
+    {rc_data->rc.switch_left = remote_flag;}
+
+    // 使用memcpy安全复制mouse和key结构体，防止编译错误，并添加空指针检查
+    if(image_rc_data != NULL && rc_data != NULL)
+    {
+        memcpy(&(rc_data->mouse), &(image_rc_data->mouse), sizeof(rc_data->mouse));
+        memcpy(&(rc_data->key), &(image_rc_data->key), sizeof(rc_data->key));
+    }
+    
     // 根据遥控器左侧开关,确定当前使用的控制模式为遥控器调试还是键鼠
     if (switch_is_down(rc_data[TEMP].rc.switch_left)) // 遥控器左侧开关状态为[下],遥控器控制
         RemoteControlSet();

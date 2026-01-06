@@ -26,7 +26,7 @@ static float loader_current_forward = 0;
 static float hibernate_time = 0, dead_time = 0;
 static float load_angle_set = 0;
 
-float shootData[2]= {0};
+//float shootData[2]= {0};
 float L_speed = 0, R_speed= 0;
 int count1 =0;
 void ShootInit()
@@ -246,12 +246,12 @@ void ShootTask()
             default: // 当前为了调试设定的默认值40000,因为还没有加入裁判系统无法读取弹速.
                  // DJIMotorSetRef(friction_l, 26800);
                  // DJIMotorSetRef(friction_r, 26800);
-                DJIMotorSetRef(friction_l, 40000);
-                DJIMotorSetRef(friction_r, 40000);
+                DJIMotorSetRef(friction_l, 50000);
+                DJIMotorSetRef(friction_r, 50000);
                 break;
             }
-            DJIMotorSetRef(friction_l, 15000);
-            DJIMotorSetRef(friction_r, 15000);
+            DJIMotorSetRef(friction_l, 60000);
+            DJIMotorSetRef(friction_r, 60000);
         }
         else // 关闭摩擦轮/
         {
@@ -336,7 +336,8 @@ void ShootTask()
     L_speed =friction_l->measure.speed_aps , R_speed = friction_r->measure.speed_aps;
     // shootData[0] = -L_speed;
     // shootData[1] = R_speed;
-    shootData[0] = dmmotor_loader->measure.torque;
-    shootData[1] = angle;
-    vofa_justfloat_output(shootData, 2, &huart10);
+    // shootData[0] = dmmotor_loader->measure.torque;
+    // shootData[1] = angle;
+    // vofa_justfloat_output(shootData, 2, &huart10);
+    
 }

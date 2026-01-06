@@ -189,6 +189,7 @@ modules/referee/referee_task.c \
 modules/referee/rm_referee.c \
 modules/remote/et_remote.c \
 modules/remote/remote_control.c \
+modules/remote/transfer_image.c \
 modules/super_cap/super_cap.c \
 modules/vofa/vofa.c
 

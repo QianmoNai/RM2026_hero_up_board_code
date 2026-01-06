@@ -31,6 +31,8 @@ static Subscriber_t *chassis_speed_sub; // 底盘反馈信息订阅者
 //static float yaw_current_forward_abs = 1600.0f;
 static float pitch_current_forward_abs = 1600.0f;
 
+//float shootData[2]= {0};
+
 //static float yaw_current_feedforward = 0.f;
 
 // 定义VOFA+ USART实例
@@ -368,4 +370,8 @@ void GimbalTask()
     degree -= 180.0f;
     // 推送消息
     PubPushMessage(gimbal_pub, (void *)&gimbal_feedback_data);
+
+    // shootData[0]=dmmotor_pitch->measure.position;
+    // shootData[1]=dmmotor_pitch->measure.torque;
+    //vofa_justfloat_output(shootData, 2, &huart10);
 }

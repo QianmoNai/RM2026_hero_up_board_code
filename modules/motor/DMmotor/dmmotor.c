@@ -11,6 +11,9 @@
 #include "ins_task.h"
 #include "robot_cmd.h"
 #include "robot_def.h"
+#include "vofa.h"
+
+// float shootData[3]= {0};
 
 extern imu_t imu;
 extern INS_t INS;
@@ -20,6 +23,36 @@ extern Chassis_Ctrl_Cmd_s chassis_cmd_send;
 static uint8_t idx;
 static DMMotorInstance *dm_motor_instance[DM_MOTOR_CNT];
 static osThreadId dm_task_handle[DM_MOTOR_CNT];
+
+
+//用于重力补偿的拟合函数
+// 上部分正弦拟合函数（θ：弧度）对应枪管放下
+//τ_upper(θ) = -0.55443236 × sin(θ - (-1.48681688)) + 0.08980941
+double  tau_lower(double theta_rad) {
+    double mL = -0.55443236;
+    double theta0 = -1.48681688;
+    double C = 0.08980941;
+    return mL * sin(theta_rad - theta0) + C;
+}
+
+// 下部分正弦拟合函数（θ：弧度）对应枪管抬起
+//τ_lower(θ) = -0.42157359 × sin(θ - 5.30738329) + (-0.37167813)
+double tau_upper(double theta_rad) {
+    double mL = -0.22157359;
+    double theta0 = 4.80738329;//5.30738329
+    double C = -0.87167813;
+    return mL * sin(theta_rad - theta0) + C;
+}
+
+// 全局正弦拟合函数（θ：弧度）只对应重力
+//τ_global(θ) = -0.50313777 × sin(θ - 6.73306800) + (-0.87631187)
+double tau_global(double theta_rad) {
+    double mL = -0.50313777;
+    double theta0 = 6.73306800;
+    double C = -0.87631187;
+    return mL * sin(theta_rad - theta0) + C;
+}
+
 /* 两个用于将uint值和float值进行映射的函数,在设定发送值和解析反馈值时使用 */
 uint16_t float_to_uint(float x, float x_min, float x_max, uint8_t bits)
 {
@@ -222,6 +255,9 @@ float loader_angle_feedback;
 float pitch_1_angle_feedback;
 
 float speed_ref;
+float torque_ref;
+float last_set_position=0;
+float now_set_position=0;
 
 float set1=0,set2=0,set=0,set3=0,last_set=0;
 //set1用于yaw1电机设定值，set2用于yaw2电机设定值，set3用于拨弹盘电机设定值,set用于拨弹盘电机设定值
@@ -367,10 +403,22 @@ void DMMotorTask(void const *argument)
             {
                 motor_send_mailbox.Kp = 0x0F6; 
                 motor_send_mailbox.Kd = 0x4CD;
+                now_set_position=set;
                 pitch_1_angle_feedback=set; 
+                if(now_set_position>last_set_position && last_set_position!=0)
+                {torque_ref=tau_lower(motor->measure.position);}
+                else if(now_set_position<last_set_position && last_set_position!=0)
+                {
+                    torque_ref=tau_upper(motor->measure.position);
+                }
+                if(last_set_position!=now_set_position)
+                {
+                    last_set_position=now_set_position;
+                }
+                
                 motor_send_mailbox.position_des = float_to_uint(set, DM_P_MIN, DM_P_MAX, 16);
                 motor_send_mailbox.velocity_des = float_to_uint(0, DM_V_MIN, DM_V_MAX, 12);
-                motor_send_mailbox.torque_des = float_to_uint(0, DM_T_MIN, DM_T_MAX, 12);
+                motor_send_mailbox.torque_des = float_to_uint(torque_ref, DM_T_MIN, DM_T_MAX, 12);
             }
             else if(setting->outer_loop_type == SPEED_LOOP)//拨弹盘电机
             {
@@ -445,18 +493,18 @@ void DMMotorTask(void const *argument)
         }
         else {
             // 力矩控制模式
-            set3= motor->pid_ref;
-            speed_ref=PIDCalculate(&motor->angle_PID, motor->measure.position, set3);
-            pitch_1_angle_feedback=speed_ref;
+            // set3= motor->pid_ref;
+            // speed_ref=PIDCalculate(&motor->angle_PID, motor->measure.position, set3);
+            // pitch_1_angle_feedback=speed_ref;
 
-            set3=PIDCalculate(&motor->speed_PID, motor->measure.velocity, set3);
+            // set3=PIDCalculate(&motor->speed_PID, motor->measure.velocity, set3);
             
-            LIMIT_MIN_MAX(set, DM_T_MIN, DM_T_MAX);
-            motor_send_mailbox.position_des = float_to_uint(0, DM_P_MIN, DM_P_MAX, 16);
-            motor_send_mailbox.velocity_des = float_to_uint(0, DM_V_MIN, DM_V_MAX, 12);
-            motor_send_mailbox.torque_des = float_to_uint(set, DM_T_MIN, DM_T_MAX, 12);
-            motor_send_mailbox.Kp = 0;
-            motor_send_mailbox.Kd = 0;
+            // LIMIT_MIN_MAX(set, DM_T_MIN, DM_T_MAX);
+            // motor_send_mailbox.position_des = float_to_uint(0, DM_P_MIN, DM_P_MAX, 16);
+            // motor_send_mailbox.velocity_des = float_to_uint(0, DM_V_MIN, DM_V_MAX, 12);
+            // motor_send_mailbox.torque_des = float_to_uint(set, DM_T_MIN, DM_T_MAX, 12);
+            // motor_send_mailbox.Kp = 0;
+            // motor_send_mailbox.Kd = 0;
         }
 
         if(motor->stop_flag == MOTOR_STOP || protect_flag==1) {
@@ -478,6 +526,8 @@ void DMMotorTask(void const *argument)
         motor->motor_can_instace->tx_buff[7] = (uint8_t)(motor_send_mailbox.torque_des);
 
         CANTransmit(motor->motor_can_instace,1);
+
+        
 
         osDelay(10);
         //  if(motor->stop_flag == MOTOR_STOP || protect_flag==1) {

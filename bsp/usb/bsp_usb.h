@@ -16,6 +16,9 @@
 #include "usbd_desc.h"
 #include "usbd_cdc_if.h"
 
+// USB回调函数类型定义
+typedef void (*USBCallback)(uint16_t len);
+
 typedef struct
 {
     USBCallback tx_cbk;
@@ -28,3 +31,9 @@ typedef struct
 uint8_t *USBInit(USB_Init_Config_s usb_conf); // bsp初始化时调用会重新枚举设备
 
 void USBTransmit(uint8_t *buffer, uint16_t len); // 通过usb发送数据
+
+// 提供给外部访问USB接收缓冲区的接口
+uint8_t *USBGetRxBuffer(void);
+
+// 提供给外部调用接收回调的接口
+void USBInvokeRxCbk(uint16_t len);

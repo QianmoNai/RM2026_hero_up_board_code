@@ -195,7 +195,10 @@ typedef struct
     float wz;           // 旋转速度
     float offset_angle; // 底盘和归中位置的夹角
     chassis_mode_e chassis_mode;
-    int chassis_speed_buff;
+    int chassis_speed_buff;  
+    uint8_t  friction_flag; // 摩擦轮
+    uint8_t  CaoDian_flag;  //超电
+    uint8_t  UI_flash_flag; //UI刷新
     // UI部分
 //     ui_mode_e ui_mode;
 //     gimbal_mode_e gimbal_mode;
@@ -247,9 +250,9 @@ typedef struct
     // float real_vy;
     float real_wz;
 
-    uint8_t rest_heat;           // 剩余枪口热量
-    Bullet_Speed_e bullet_speed; // 弹速限制
-    Enemy_Color_e enemy_color;   // 0 for blue, 1 for red
+    uint8_t rest_heat;           // 当前热量
+    Bullet_Speed_e bullet_speed; // 弹速
+    Detect_Color_e enemy_color;   // 0 for blue, 1 for red
 
 } Chassis_Upload_Data_s;
 /* @todo : 对于平衡底盘,需要不同的反馈数据 */

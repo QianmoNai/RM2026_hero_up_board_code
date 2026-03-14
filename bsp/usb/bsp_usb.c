@@ -13,19 +13,46 @@
 #include "bsp_log.h"
 #include "bsp_dwt.h"
 
-static uint8_t *bsp_usb_rx_buffer; // 接收到的数据会被放在这里,buffer size为2048
-// 注意usb单个数据包(Full speed模式下)最大为64byte,超出可能会出现丢包情况
+// 全局变量存储回调函数指针和缓冲区指针
+static USBCallback g_tx_callback = NULL;
+static USBCallback g_rx_callback = NULL;
+static uint8_t *g_usb_rx_buffer = NULL; // 指向USB接收缓冲区
 
 uint8_t *USBInit(USB_Init_Config_s usb_conf)
 {
-    // usb的软件复位(模拟拔插)在usbd_conf.c中的HAL_PCD_MspInit()中
-    bsp_usb_rx_buffer = CDCInitRxbufferNcallback(usb_conf.tx_cbk, usb_conf.rx_cbk); // 获取接收数据指针
-    // usb的接收回调函数会在这里被设置,并将数据保存在bsp_usb_rx_buffer中
-    LOGINFO("USB init success");
-    return bsp_usb_rx_buffer;
+    // 保存回调函数指针
+    g_tx_callback = usb_conf.tx_cbk;
+    g_rx_callback = usb_conf.rx_cbk;
+    
+    // 初始化USB并获取接收缓冲区指针
+    g_usb_rx_buffer = CDCInitRxbufferNcallback(usb_conf.tx_cbk, usb_conf.rx_cbk);
+    
+    if (g_usb_rx_buffer != NULL) {
+        LOGINFO("[USB] Initialization successful, rx_buffer: 0x%p", g_usb_rx_buffer);
+    } else {
+        LOGERROR("[USB] Initialization failed!");
+    }
+    
+    return g_usb_rx_buffer;
 }
 
 void USBTransmit(uint8_t *buffer, uint16_t len)
 {
-    CDC_Transmit_HS(buffer, len); // 发送
+    if (buffer != NULL && len > 0) {
+        CDC_Transmit_HS(buffer, len);
+    }
+}
+
+// 提供给外部访问USB接收缓冲区的接口
+uint8_t *USBGetRxBuffer(void)
+{
+    return g_usb_rx_buffer;
+}
+
+// 提供给外部调用接收回调的接口
+void USBInvokeRxCbk(uint16_t len)
+{
+    if (g_rx_callback != NULL) {
+        g_rx_callback(len);
+    }
 }

@@ -9,6 +9,8 @@ static Image_RC_ctrl_t image_rc_ctrl; // 图传遥控数据
 static DaemonInstance *image_daemon_instance;
 static USARTInstance *image_usart_instance;
 
+uint8_t r_recv_buff[100];
+
 /*数据解析*/
 uint8_t enable_flag = 0;
 static void ana_image_rc(const uint8_t *image_buf)
@@ -52,6 +54,7 @@ static void ana_image_rc(const uint8_t *image_buf)
 static void ImageControlRxCallback()
 {
     DaemonReload(image_daemon_instance);         // 先喂狗
+    memcpy(r_recv_buff, image_usart_instance->recv_buff, IMAGE_FRAME_SIZE);
     ana_image_rc(image_usart_instance->recv_buff); // 进行协议解析
     enable_flag = 1;
 }

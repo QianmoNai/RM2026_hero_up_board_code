@@ -8,6 +8,7 @@
 #include "servo_motor.h"
 #include "cmsis_os.h"
 #include "vofa.h"
+
 /* 对于双发射机构的机器人,将下面的数据封装成结构体即可,生成两份shoot应用实例 */
 static DJIMotorInstance *friction_l; // 左摩擦轮
 static DJIMotorInstance *friction_r; // 右摩擦轮
@@ -38,7 +39,7 @@ void ShootInit()
         },
         .controller_param_init_config = {
             .speed_PID = {
-                .Kp = 16, // 20
+                .Kp = 15, // 20
                 .Ki = 0, // 1
                 .Kd = 0,
                 .Derivative_LPF_RC = 0.02,
@@ -166,8 +167,7 @@ uint8_t turn_tranlastion_flag=0;//0:不能反转 1:可以反转
 
 void ShootTask()
 {   
-    
-    
+
     // 从cmd获取控制数据
     SubGetMessage(shoot_sub, &shoot_cmd_recv);
     // 对shoot mode等于SHOOT_STOP的情况特殊处理,直接停止所有电机(紧急停止)
@@ -206,12 +206,7 @@ void ShootTask()
                 {angle+=25.1328f;}
                 turn_tranlastion_flag=1;
                 count=0;
-                // if(angle>=5)
-                // {  
-                //     angle=2.110746f;
-                // }
             }
-            
             DMMotorSetRef(dmmotor_loader, angle);
             count++;
         }
@@ -224,7 +219,6 @@ void ShootTask()
             DMMotorSetRef(dmmotor_loader, 0.0f);
         }
         
-    
         if (shoot_cmd_recv.friction_mode == FRICTION_ON)
         {
             DMMotorEnable(dmmotor_loader);
@@ -250,8 +244,8 @@ void ShootTask()
                 DJIMotorSetRef(friction_r, 50000);
                 break;
             }
-            DJIMotorSetRef(friction_l, 60000);
-            DJIMotorSetRef(friction_r, 60000);
+            DJIMotorSetRef(friction_l, 30000);
+            DJIMotorSetRef(friction_r, 30000);
         }
         else // 关闭摩擦轮/
         {
@@ -333,7 +327,7 @@ void ShootTask()
     // 反馈数据,目前暂时没有要设定的反馈数据,后续可能增加应用离线监测以及卡弹反馈
     PubPushMessage(shoot_pub, (void *)&shoot_feedback_data);
     }
-    L_speed =friction_l->measure.speed_aps , R_speed = friction_r->measure.speed_aps;
+    // L_speed =friction_l->measure.speed_aps , R_speed = friction_r->measure.speed_aps;
     // shootData[0] = -L_speed;
     // shootData[1] = R_speed;
     // shootData[0] = dmmotor_loader->measure.torque;

@@ -36,12 +36,12 @@
 #include "dji_motor.h"
 #include "dmmotor.h"
 #include "bsp_can.h"
-#include "dm_imu.h"
+//#include "dm_imu.h"
 #include "gimbal.h"
 #include "shoot.h"
 #include "robot_cmd.h"
 
-//#include "dm_imu.h"
+#include "xrobot_imu_driver.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -70,7 +70,6 @@ uint8_t  W25Qxx_WriteBuffer[W25Qxx_NumByteToTest];		//	д��������
 uint8_t  W25Qxx_ReadBuffer[W25Qxx_NumByteToTest];		//	����������
 
 // 注册CAN实例
-CANInstance* can3_instance;
 CANInstance* can1_instance;
 CANInstance* can1_instance2;
 CANInstance* can1_instance3;
@@ -101,7 +100,7 @@ void MX_FREERTOS_Init(void);
 *               状态、位置、速度、扭矩以及相关温度参数
 ************************************************************************
 **/
-void dm_motor_fbdata(DM_Motor_Measure_s *measure, uint8_t *rx_data)//只针对dm4310
+void dm_motor_fbdata(DM_Motor_Measure_s *measure, uint8_t *rx_data)//只针对达妙电机数据读取
 {
 	measure->id = (rx_data[0])&0x0F;
 	measure->state = (rx_data[0])>>4;
@@ -111,63 +110,20 @@ void dm_motor_fbdata(DM_Motor_Measure_s *measure, uint8_t *rx_data)//只针对dm
 	measure->T_Mos = (float)(rx_data[6]);
 	measure->T_Rotor = (float)(rx_data[7]);
 }
-
-void can3_receive_callback(CANInstance* instance) {
-    // 在这里处理接收到的数据
-    // 可以通过instance->rx_buff访问接收到的数据
-    // instance->rx_len表示接收到的数据长度
-    
-	  //IMU_UpdateData(instance->rx_buff);
-}
 void can1_receive_callback(CANInstance* instance) {
-    // 在这里处理接收到的数据
-    // 可以通过instance->rx_buff访问接收到的数据
-    // instance->rx_len表示接收到的数据长度
-    
 	  dm_motor_fbdata(&dmmotor_yaw1->measure, instance->rx_buff);
 }
 void can1_receive2_callback(CANInstance* instance) {
-    // 在这里处理接收到的数据
-    // 可以通过instance->rx_buff访问接收到的数据
-    // instance->rx_len表示接收到的数据长度
-    
 	  dm_motor_fbdata(&dmmotor_pitch->measure, instance->rx_buff);
 }
 
 void can1_receive3_callback(CANInstance* instance) {
-    // 在这里处理接收到的数据
-    // 可以通过instance->rx_buff访问接收到的数据
-    // instance->rx_len表示接收到的数据长度
-    
 	  dm_motor_fbdata(&dmmotor_loader->measure, instance->rx_buff);
 }
 void can2_receive_callback(CANInstance* instance) {
-    // 在这里处理接收到的数据
-    // 可以通过instance->rx_buff访问接收到的数据
-    // instance->rx_len表示接收到的数据长度
-    
 	  dm_motor_fbdata(&dmmotor_yaw2->measure, instance->rx_buff);
 }
-void register_can3_receiver(uint32_t rx_id) {
-    // 定义CAN初始化配置结构体
-    CAN_Init_Config_s can3_config = {
-        .can_handle = &hfdcan3,                 // 使用CAN3句柄
-        .tx_id = 0x01,                         // 发送ID（根据需要设置）
-        .rx_id = rx_id,                         // 接收ID
-        .can_module_callback = can3_receive_callback, // 接收回调函数
-        .id = NULL                              // 可选的模块标识符
-    };
-    
-    // 注册CAN实例
-    CANInstance* can3_instance = CANRegister(&can3_config);
-    
-    if (can3_instance != NULL) {
-        printf("CAN3 receiver registered successfully\n");
-    } else {
-        printf("Failed to register CAN3 receiver\n");
-    }
-}
-void register_can1_receiver(uint32_t rx_id) {
+void register_can1_receiver(uint32_t rx_id) {//yaw1的电机数据读取
     // 定义CAN初始化配置结构体
     CAN_Init_Config_s can1_config = {
         .can_handle = &hfdcan1,                 // 使用CAN3句柄
@@ -186,7 +142,7 @@ void register_can1_receiver(uint32_t rx_id) {
         printf("Failed to register CAN3 receiver\n");
     }
 }
-void register_can2_receiver(uint32_t rx_id) {
+void register_can2_receiver(uint32_t rx_id) {//yaw2的电机数据读取
     // 定义CAN初始化配置结构体
     CAN_Init_Config_s can2_config = {
         .can_handle = &hfdcan2,                 // 使用CAN3句柄
@@ -195,11 +151,8 @@ void register_can2_receiver(uint32_t rx_id) {
         .can_module_callback = can2_receive_callback, // 接收回调函数
         .id = NULL                              // 可选的模块标识符
     };
-    
     // 注册CAN实例
     CANInstance* can2_instance = CANRegister(&can2_config);
-
-    
     if (can2_instance != NULL) {
         printf("CAN3 receiver registered successfully\n");
     } else {
@@ -207,7 +160,7 @@ void register_can2_receiver(uint32_t rx_id) {
     }
 }
 
-void register2_can1_receiver(uint32_t rx_id) {
+void register2_can1_receiver(uint32_t rx_id) {//pitch的电机数据读取
     // 定义CAN初始化配置结构体
     CAN_Init_Config_s can1_config2 = {
         .can_handle = &hfdcan1,                 // 使用CAN3句柄
@@ -216,10 +169,8 @@ void register2_can1_receiver(uint32_t rx_id) {
         .can_module_callback = can1_receive2_callback, // 接收回调函数
         .id = NULL                              // 可选的模块标识符
     };
-    
     // 注册CAN实例
     CANInstance* can1_instance2 = CANRegister(&can1_config2);
-
     if (can1_instance2 != NULL) {
         printf("CAN3 receiver registered successfully\n");
     } else {
@@ -227,7 +178,7 @@ void register2_can1_receiver(uint32_t rx_id) {
     }
 }
 
-void register3_can1_receiver(uint32_t rx_id) {
+void register3_can1_receiver(uint32_t rx_id) {//拨弹盘的电机数据读取
     // 定义CAN初始化配置结构体
     CAN_Init_Config_s can1_config2 = {
         .can_handle = &hfdcan1,                 // 使用CAN3句柄
@@ -302,11 +253,13 @@ int main(void)
   /* USER CODE BEGIN 2 */
   // 初始化CAN3模块
   HAL_GPIO_WritePin(GPIOC,GPIO_PIN_15,GPIO_PIN_SET);
-  register_can3_receiver(0x11);
   register_can1_receiver(0x17);
   register_can2_receiver(0x18);
   register2_can1_receiver(0x16);
   register3_can1_receiver(0x15);
+  register_imu_can_receiver(&hfdcan3);
+
+  //HAL_Delay(18000);
 
   RobotInit(); 
 

@@ -7,23 +7,24 @@
 #include "daemon.h"
 #include "stdlib.h"
 #include "bsp_log.h"
-#include "dm_imu.h"
 #include "ins_task.h"
 #include "robot_cmd.h"
 #include "robot_def.h"
 #include "vofa.h"
 
+#include "xrobot_imu_driver.h"
+
 // float shootData[3]= {0};
 
-extern imu_t imu;
 extern INS_t INS;
-extern Chassis_Upload_Data_s chassis_fetch_data;
-extern Chassis_Ctrl_Cmd_s chassis_cmd_send;
+extern ImuData imu_data;
+
+extern Chassis_Upload_Data_s chassis_fetch_data;  // 从底盘应用接收的反馈信息信息,底盘功率枪口热量与底盘运动状态等
+extern Chassis_Ctrl_Cmd_s chassis_cmd_send;  // 发送给底盘应用的信息,包括控制信息和UI绘制相关
 
 static uint8_t idx;
 static DMMotorInstance *dm_motor_instance[DM_MOTOR_CNT];
 static osThreadId dm_task_handle[DM_MOTOR_CNT];
-
 
 //用于重力补偿的拟合函数
 // 上部分正弦拟合函数（θ：弧度）对应枪管放下
@@ -97,83 +98,6 @@ static void DMMotorDecode(CANInstance *motor_can)
     measure->T_Rotor = (float)rxbuff[7];
 }
 
-/************************************************************************
-* @brief:      	read_motor_ctrl_fbdata: 发送读取电机反馈数据的命令
-* @param[in]:   id:    电机can id
-* @retval:     	void
-* @details:    	读取电机控制反馈的数据
-************************************************************************
-**/
-// void read_can1_motor_ctrl_fbdata(uint16_t id) 
-// {
-//     // 创建临时CAN实例用于发送数据
-//     static CANInstance temp_can1_instance = {0};
-    
-//     // 初始化CAN实例（仅首次）
-//     if(temp_can1_instance.can_handle == NULL) {
-//         temp_can1_instance.can_handle = &hfdcan1;  // 使用CAN1，根据实际情况调整
-//         temp_can1_instance.tx_id = id;          // 示例发送ID，根据实际情况调整
-// #ifdef FDCAN
-//         temp_can1_instance.txconf.Identifier = temp_can1_instance.tx_id;
-//         temp_can1_instance.txconf.TxFrameType = FDCAN_DATA_FRAME;
-//         temp_can1_instance.txconf.DataLength = FDCAN_DLC_BYTES_8; // 发送8字节
-//         temp_can1_instance.txconf.ErrorStateIndicator = FDCAN_ESI_ACTIVE;
-//         temp_can1_instance.txconf.BitRateSwitch = FDCAN_BRS_OFF;
-//         temp_can1_instance.txconf.FDFormat = FDCAN_CLASSIC_CAN;
-//         temp_can1_instance.txconf.TxEventFifoControl = FDCAN_NO_TX_EVENTS;
-//         temp_can1_instance.txconf.MessageMarker = 0;
-// #endif
-//     }
-    
-//     // 设置要发送的固定数据: 7F FF 7F F0 00 00 07 FF
-//     temp_can1_instance.tx_buff[0] = 0xFF;
-//     temp_can1_instance.tx_buff[1] = 0xFF;
-//     temp_can1_instance.tx_buff[2] = 0xFF;
-//     temp_can1_instance.tx_buff[3] = 0xFF;
-//     temp_can1_instance.tx_buff[4] = 0xFF;
-//     temp_can1_instance.tx_buff[5] = 0xFF;
-//     temp_can1_instance.tx_buff[6] = 0xFF;
-//     temp_can1_instance.tx_buff[7] = 0xFE;
-    
-//     // 发送数据
-//     CANTransmit(&temp_can1_instance, 1);
-// }
-
-// void read_can2_motor_ctrl_fbdata(uint16_t id) 
-// {
-//     // 创建临时CAN实例用于发送数据
-//     static CANInstance temp_can2_instance = {0};
-    
-//     // 初始化CAN实例（仅首次）
-//     if(temp_can2_instance.can_handle == NULL) {
-//         temp_can2_instance.can_handle = &hfdcan2;  // 使用CAN1，根据实际情况调整
-//         temp_can2_instance.tx_id = id;          // 示例发送ID，根据实际情况调整
-// #ifdef FDCAN
-//         temp_can2_instance.txconf.Identifier = temp_can2_instance.tx_id;
-//         temp_can2_instance.txconf.TxFrameType = FDCAN_DATA_FRAME;
-//         temp_can2_instance.txconf.DataLength = FDCAN_DLC_BYTES_8; // 发送8字节
-//         temp_can2_instance.txconf.ErrorStateIndicator = FDCAN_ESI_ACTIVE;
-//         temp_can2_instance.txconf.BitRateSwitch = FDCAN_BRS_OFF;
-//         temp_can2_instance.txconf.FDFormat = FDCAN_CLASSIC_CAN;
-//         temp_can2_instance.txconf.TxEventFifoControl = FDCAN_NO_TX_EVENTS;
-//         temp_can2_instance.txconf.MessageMarker = 0;
-// #endif
-//     }
-    
-//     // 设置要发送的固定数据: 7F FF 7F F0 00 00 07 FF
-//     temp_can2_instance.tx_buff[0] = 0x7F;
-//     temp_can2_instance.tx_buff[1] = 0xFF;
-//     temp_can2_instance.tx_buff[2] = 0x7F;
-//     temp_can2_instance.tx_buff[3] = 0xF0;
-//     temp_can2_instance.tx_buff[4] = 0x00;
-//     temp_can2_instance.tx_buff[5] = 0x00;
-//     temp_can2_instance.tx_buff[6] = 0x07;
-//     temp_can2_instance.tx_buff[7] = 0xFF;
-    
-//     // 发送数据
-//     CANTransmit(&temp_can2_instance, 1);
-// }
-
 static void DMMotorLostCallback(void *motor_ptr)
 {
 }
@@ -246,6 +170,16 @@ float reset_imu_data_range(float data)
     return data;
 }
 
+float pitch_cmd_data_change(float cmd_pitch_data , float pitch_init_imu_data)
+{
+     // 弧度转角度公式: 角度 = 弧度 * (180 / π)
+    const float RAD_TO_DEG = 180.0f / 3.14159265359f;
+    float pitch_data = cmd_pitch_data * RAD_TO_DEG;
+    pitch_data = reset_imu_data_range(pitch_init_imu_data - pitch_data);
+    return pitch_data;
+}
+
+
 float angle_feedback;
 float yaw_1_angle_feedback;
 float yaw_2_angle_feedback;
@@ -258,6 +192,7 @@ float speed_ref;
 float torque_ref;
 float last_set_position=0;
 float now_set_position=0;
+float pitch_init_imu_data=0;
 
 float set1=0,set2=0,set=0,set3=0,last_set=0;
 //set1用于yaw1电机设定值，set2用于yaw2电机设定值，set3用于拨弹盘电机设定值,set用于拨弹盘电机设定值
@@ -266,11 +201,10 @@ float err_feedback;//大小yaw同时动，大yaw给小yaw的前馈
 float err_feedback1;//小yaw超限，小yaw给大yaw的前馈
 uint8_t begain_fack_flag = 0;
 float angle_feedback_difference=0.0f;
-float imu_angle_difference=0.0f;
 uint8_t protect_flag = 0,protect_flag_count=0;
 float loader_set=0.0f;
 
-float motor_position_angle_now=0.0f;
+float motor_position_angle_err=0.0f;
 //@Todo: 
 
 float forword_sppeed_feedback=0.0f;
@@ -295,31 +229,44 @@ void DMMotorTask(void const *argument)
         motor->motor_can_instace->tx_buff[5] = (uint8_t)(motor_send_mailbox.Kd >> 4);
         motor->motor_can_instace->tx_buff[6] = (uint8_t)(((motor_send_mailbox.Kd & 0xF) << 4) | (motor_send_mailbox.torque_des >> 8));
         motor->motor_can_instace->tx_buff[7] = (uint8_t)(motor_send_mailbox.torque_des);
-        CANTransmit(motor->motor_can_instace, 1);
+        //CANTransmit(motor->motor_can_instace, 1);
         osDelay(1000);
+        //pitch_init_imu_data=imu.roll;//达妙imu的pitch初始值
         begain_fack_flag=1;
-        imu_angle_difference=imu.yaw;
-
     }
+    else if(setting->close_loop_type == ANGLE_LOOP && setting->outer_loop_type == ANGLE_LOOP)
+    {
+        motor_send_mailbox.position_des = float_to_uint(0, DM_P_MIN, DM_P_MAX, 16);
+        motor_send_mailbox.velocity_des = float_to_uint(0, DM_V_MIN, DM_V_MAX, 12);
+        motor_send_mailbox.torque_des = float_to_uint(0, DM_T_MIN, DM_T_MAX, 12);
+        motor_send_mailbox.Kp = 0x0F6; 
+        motor_send_mailbox.Kd = 0x4CD;
+        motor->motor_can_instace->tx_buff[0] = (uint8_t)(motor_send_mailbox.position_des >> 8);
+        motor->motor_can_instace->tx_buff[1] = (uint8_t)(motor_send_mailbox.position_des);
+        motor->motor_can_instace->tx_buff[2] = (uint8_t)(motor_send_mailbox.velocity_des >> 4);
+        motor->motor_can_instace->tx_buff[3] = (uint8_t)(((motor_send_mailbox.velocity_des & 0xF) << 4) | (motor_send_mailbox.Kp >> 8));
+        motor->motor_can_instace->tx_buff[4] = (uint8_t)(motor_send_mailbox.Kp);
+        motor->motor_can_instace->tx_buff[5] = (uint8_t)(motor_send_mailbox.Kd >> 4);
+        motor->motor_can_instace->tx_buff[6] = (uint8_t)(((motor_send_mailbox.Kd & 0xF) << 4) | (motor_send_mailbox.torque_des >> 8));
+        motor->motor_can_instace->tx_buff[7] = (uint8_t)(motor_send_mailbox.torque_des);
+        //CANTransmit(motor->motor_can_instace, 1);
+    }
+
     while (1)
     {
-        //set = motor->pid_ref;
-        // if (setting->motor_reverse_flag == MOTOR_DIRECTION_REVERSE)
-        //     set *= -1;
-
+        DMMotorSetMode(DM_CMD_MOTOR_MODE, motor);
         // 根据闭环类型选择不同的控制策略
         if(setting->close_loop_type==ANGLE_AND_SPEED_LOOP){
              // 反馈位置+电机速度双环控制模式
             if (setting->angle_feedback_source == MOTOR_FEED ) 
             {
-                if(setting->outer_loop_type==SPEED_LOOP)
-                {
-                    angle_feedback = radian_to_degree_180(motor->measure.position);
-                    angle_feedback=reset_imu_data_range(angle_feedback+INS.Yaw);
-                    motor_position_angle_now=angle_feedback;
-                }
-                else
-                {angle_feedback=motor->measure.position;}
+                // if(setting->outer_loop_type==SPEED_LOOP)
+                // {
+                //     angle_feedback = radian_to_degree_180(motor->measure.position);
+                //     angle_feedback=reset_imu_data_range(angle_feedback+INS.Yaw);
+                //     motor_position_angle_err=angle_feedback;
+                // }
+                angle_feedback=motor->measure.position;
             } 
             else if (setting->angle_feedback_source == BM1088_FEED) 
             {
@@ -328,46 +275,38 @@ void DMMotorTask(void const *argument)
             else if (setting->angle_feedback_source == IMU_FEED) 
             {
                 // 使用IMU的yaw角度作为反馈
-                angle_feedback = reset_imu_data_range(imu.yaw-imu_angle_difference);
+                angle_feedback = imu_data.eulr.yaw;
+                if(setting->outer_loop_type==SPEED_LOOP)
+                {
+                    motor_position_angle_err=radian_to_degree_180(motor->measure.position);
+                }
             }
-            
-            
-
             if (setting->feedback_reverse_flag == FEEDBACK_DIRECTION_REVERSE)
                 angle_feedback *= -1;
                 
             // 计算位置环PID输出（期望速度）
             if(setting->outer_loop_type==ANGLE_LOOP){//yaw2   加了反向
-                if(imu_angle_difference!=0.0f){
-                    set2=reset_imu_data_range(imu.yaw-imu_angle_difference);
-                }
-                else{
-                    set2=motor_position_angle_now;
-                }
-               
-                speed_ref=-PIDCalculate(&motor->angle_PID, angle_feedback, set2);
-
+                //DMMotorSetMode(DM_CMD_MOTOR_MODE, motor);
+                set2=motor_position_angle_err;
+                speed_ref=-PIDCalculate(&motor->angle_PID, 0 , set2);
                 err_feedback=speed_ref;
 
                 speed_ref+=chassis_fetch_data.real_wz;
                 chassis_fetch_data.real_wz=0;
-
                 speed_ref-=err_feedback1;
                 err_feedback1 = 0.0f;
-                
                 yaw_2_angle_feedback=speed_ref;
                 if(begain_fack_flag==0)
                 {speed_ref=0;}
-
                 yaw_2_angle_feedback1=speed_ref;
-
-                motor_send_mailbox.Kd = 0x500; 
+                motor_send_mailbox.Kd = 0x500;
+                motor_send_mailbox.Kp = 0; 
             }
             else if (setting->outer_loop_type==SPEED_LOOP)//yaw1
             {
-                set1 =reset_imu_data_range(motor->pid_ref-imu_angle_difference);
+                set1 =reset_imu_data_range(motor->pid_ref);
                 speed_ref=PIDCalculate(&motor->angle_PID, angle_feedback, set1);
-                speed_ref+=err_feedback;
+                speed_ref+=2.5*err_feedback;
                 err_feedback = 0.0f;
                 yaw_1_angle_feedback=speed_ref;
                 //保护
@@ -381,10 +320,9 @@ void DMMotorTask(void const *argument)
                     err_feedback1=speed_ref;
                     speed_ref=0;
                 }
-                
                 yaw_1_angle_feedback1=speed_ref;
-
-                motor_send_mailbox.Kd = 0x600; 
+                motor_send_mailbox.Kd = 0x500;
+                motor_send_mailbox.Kp = 0; 
             }
 
             // 设置位置和速度目标
@@ -401,24 +339,42 @@ void DMMotorTask(void const *argument)
             
             if(setting->outer_loop_type == ANGLE_LOOP)//pitch电机
             {
-                motor_send_mailbox.Kp = 0x0F6; 
-                motor_send_mailbox.Kd = 0x4CD;
-                now_set_position=set;
-                pitch_1_angle_feedback=set; 
-                if(now_set_position>last_set_position && last_set_position!=0)
-                {torque_ref=tau_lower(motor->measure.position);}
-                else if(now_set_position<last_set_position && last_set_position!=0)
-                {
-                    torque_ref=tau_upper(motor->measure.position);
-                }
-                if(last_set_position!=now_set_position)
-                {
-                    last_set_position=now_set_position;
-                }
+                // motor_send_mailbox.Kp = 0x0F6; 
+                // motor_send_mailbox.Kd = 0x4CD;
+                // now_set_position=set;
+                // if(set>0)
+                // {set=0;}
+                // if(set<-0.6)
+                // {set=-0.6;}
+                // pitch_1_angle_feedback=set;
+                motor_send_mailbox.Kd = 0x550;
+                motor_send_mailbox.Kp = 0;
                 
-                motor_send_mailbox.position_des = float_to_uint(set, DM_P_MIN, DM_P_MAX, 16);
-                motor_send_mailbox.velocity_des = float_to_uint(0, DM_V_MIN, DM_V_MAX, 12);
-                motor_send_mailbox.torque_des = float_to_uint(torque_ref, DM_T_MIN, DM_T_MAX, 12);
+                speed_ref=-PIDCalculate(&motor->angle_PID, imu_data.eulr.roll, set);
+
+                if(motor->measure.position>0.05 && speed_ref>0)
+                {
+                    speed_ref=0;
+                    motor_send_mailbox.torque_des = float_to_uint(5, DM_T_MIN, DM_T_MAX, 12);
+                }
+                else if(motor->measure.position<-0.6 && speed_ref<0)
+                {
+                    speed_ref=0;
+                    motor_send_mailbox.torque_des = float_to_uint(-3, DM_T_MIN, DM_T_MAX, 12);
+                }
+                else
+                {
+                    motor_send_mailbox.torque_des = float_to_uint(0, DM_T_MIN, DM_T_MAX, 12);
+                }
+                pitch_1_angle_feedback=speed_ref;
+                // if(now_set_position>last_set_position && last_set_position!=0)
+                // {torque_ref=tau_lower(motor->measure.position);}
+                // else if(now_set_position<last_set_position && last_set_position!=0)
+                // {torque_ref=tau_upper(motor->measure.position);}
+                // if(last_set_position!=now_set_position)
+                // {last_set_position=now_set_position;}
+                motor_send_mailbox.position_des = float_to_uint(0, DM_P_MIN, DM_P_MAX, 16);
+                motor_send_mailbox.velocity_des = float_to_uint(speed_ref, DM_V_MIN, DM_V_MAX, 12);
             }
             else if(setting->outer_loop_type == SPEED_LOOP)//拨弹盘电机
             {
@@ -444,67 +400,13 @@ void DMMotorTask(void const *argument)
                 speed_ref=PIDCalculate(&motor->angle_PID, 0, err)*10;
                 loader_angle_feedback=speed_ref;
 
-
                 motor_send_mailbox.position_des = float_to_uint(0, DM_P_MIN, DM_P_MAX, 16);
                 motor_send_mailbox.velocity_des = float_to_uint(speed_ref, DM_V_MIN, DM_V_MAX, 12);
                 motor_send_mailbox.torque_des = float_to_uint(0, DM_T_MIN, DM_T_MAX, 12);
 
-                
-                // motor_send_mailbox.Kp = 0x0F6; 
-                // motor_send_mailbox.Kd = 0x4CD; 
-                // motor_send_mailbox.Kp = 0x150; 
                 motor_send_mailbox.Kp = 0;
                 motor_send_mailbox.Kd = 0x500; 
-                // if(set<last_set)
-                // {DMMotorCaliEncoder(motor);}
-                // last_set=set;
             }
-
-
-           
-                // motor->motor_can_instace->tx_buff[0] = (uint8_t)(motor_send_mailbox.position_des >> 8);
-                // motor->motor_can_instace->tx_buff[1] = (uint8_t)(motor_send_mailbox.position_des);
-                // motor->motor_can_instace->tx_buff[2] = (uint8_t)(motor_send_mailbox.velocity_des >> 4);
-                // motor->motor_can_instace->tx_buff[3] = (uint8_t)(((motor_send_mailbox.velocity_des & 0xF) << 4) | (motor_send_mailbox.Kp >> 8));
-                // motor->motor_can_instace->tx_buff[4] = (uint8_t)(motor_send_mailbox.Kp);
-                // motor->motor_can_instace->tx_buff[5] = (uint8_t)(motor_send_mailbox.Kd >> 4);
-                // motor->motor_can_instace->tx_buff[6] = (uint8_t)(((motor_send_mailbox.Kd & 0xF) << 4) | (motor_send_mailbox.torque_des >> 8));
-                // motor->motor_can_instace->tx_buff[7] = (uint8_t)(motor_send_mailbox.torque_des);
-           
-                // CANTransmit(motor->motor_can_instace,1);
-        }
-        else if (setting->close_loop_type == SPEED_LOOP) {
-            // // 速度控制模式
-            // float speed_feedback = (setting->speed_feedback_source == MOTOR_FEED) ? 
-            //                        motor->measure.velocity : *motor->other_speed_feedback_ptr;
-            // if (setting->feedback_reverse_flag == FEEDBACK_DIRECTION_REVERSE)
-            //     speed_feedback *= -1;
-                
-            // // 计算速度环PID输出（期望扭矩）
-            // PIDCalculate(&motor->speed_PID, speed_feedback, set);
-            // set = motor->speed_PID.Output;
-            
-            // // 设置速度目标
-            // motor_send_mailbox.position_des = float_to_uint(0, DM_P_MIN, DM_P_MAX, 16);
-            // motor_send_mailbox.velocity_des = float_to_uint(0, DM_V_MIN, DM_V_MAX, 12);
-            // motor_send_mailbox.torque_des = float_to_uint(set, DM_T_MIN, DM_T_MAX, 12);
-            // motor_send_mailbox.Kp = 0; 
-            // motor_send_mailbox.Kd = 0; 
-        }
-        else {
-            // 力矩控制模式
-            // set3= motor->pid_ref;
-            // speed_ref=PIDCalculate(&motor->angle_PID, motor->measure.position, set3);
-            // pitch_1_angle_feedback=speed_ref;
-
-            // set3=PIDCalculate(&motor->speed_PID, motor->measure.velocity, set3);
-            
-            // LIMIT_MIN_MAX(set, DM_T_MIN, DM_T_MAX);
-            // motor_send_mailbox.position_des = float_to_uint(0, DM_P_MIN, DM_P_MAX, 16);
-            // motor_send_mailbox.velocity_des = float_to_uint(0, DM_V_MIN, DM_V_MAX, 12);
-            // motor_send_mailbox.torque_des = float_to_uint(set, DM_T_MIN, DM_T_MAX, 12);
-            // motor_send_mailbox.Kp = 0;
-            // motor_send_mailbox.Kd = 0;
         }
 
         if(motor->stop_flag == MOTOR_STOP || protect_flag==1) {
@@ -513,8 +415,16 @@ void DMMotorTask(void const *argument)
             motor_send_mailbox.torque_des = float_to_uint(0, DM_T_MIN, DM_T_MAX, 12);
             motor_send_mailbox.Kp = 0;
             motor_send_mailbox.Kd = 0;
+            motor->motor_can_instace->tx_buff[0] = (uint8_t)(motor_send_mailbox.position_des >> 8);
+            motor->motor_can_instace->tx_buff[1] = (uint8_t)(motor_send_mailbox.position_des);
+            motor->motor_can_instace->tx_buff[2] = (uint8_t)(motor_send_mailbox.velocity_des >> 4);
+            motor->motor_can_instace->tx_buff[3] = (uint8_t)(((motor_send_mailbox.velocity_des & 0xF) << 4) | (motor_send_mailbox.Kp >> 8));
+            motor->motor_can_instace->tx_buff[4] = (uint8_t)(motor_send_mailbox.Kp);
+            motor->motor_can_instace->tx_buff[5] = (uint8_t)(motor_send_mailbox.Kd >> 4);
+            motor->motor_can_instace->tx_buff[6] = (uint8_t)(((motor_send_mailbox.Kd & 0xF) << 4) | (motor_send_mailbox.torque_des >> 8));
+            motor->motor_can_instace->tx_buff[7] = (uint8_t)(motor_send_mailbox.torque_des);
+            CANTransmit(motor->motor_can_instace,1);
         }
-        
 
         motor->motor_can_instace->tx_buff[0] = (uint8_t)(motor_send_mailbox.position_des >> 8);
         motor->motor_can_instace->tx_buff[1] = (uint8_t)(motor_send_mailbox.position_des);
@@ -526,17 +436,7 @@ void DMMotorTask(void const *argument)
         motor->motor_can_instace->tx_buff[7] = (uint8_t)(motor_send_mailbox.torque_des);
 
         CANTransmit(motor->motor_can_instace,1);
-
-        
-
-        osDelay(10);
-        //  if(motor->stop_flag == MOTOR_STOP || protect_flag==1) {
-        //     motor_send_mailbox.position_des = float_to_uint(0, DM_P_MIN, DM_P_MAX, 16);
-        //     motor_send_mailbox.velocity_des = float_to_uint(0, DM_V_MIN, DM_V_MAX, 12);
-        //     motor_send_mailbox.torque_des = float_to_uint(0, DM_T_MIN, DM_T_MAX, 12);
-        //     motor_send_mailbox.Kp = 0;
-        //     motor_send_mailbox.Kd = 0;
-        // }
+        osDelay(5);
     }
 }
 void DMMotorControlInit()

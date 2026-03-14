@@ -20,6 +20,8 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "usbd_cdc_if.h"
+#include "bsp_log.h"      // 添加日志功能支持
+#include "bsp_usb.h"      // 添加USB BSP接口支持
 
 /* USER CODE BEGIN INCLUDE */
 
@@ -267,6 +269,13 @@ static int8_t CDC_Receive_HS(uint8_t* Buf, uint32_t *Len)
   /* USER CODE BEGIN 11 */
   USBD_CDC_SetRxBuffer(&hUsbDeviceHS, &Buf[0]);
   USBD_CDC_ReceivePacket(&hUsbDeviceHS);
+
+  extern void (*rx_cbk)(uint16_t);
+  if (rx_cbk != NULL)
+  {
+      rx_cbk((uint16_t)*Len);
+  }
+
   return (USBD_OK);
   /* USER CODE END 11 */
 }

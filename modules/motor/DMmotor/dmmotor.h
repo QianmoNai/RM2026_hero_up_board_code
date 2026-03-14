@@ -80,4 +80,6 @@ void read_can1_motor_ctrl_fbdata(uint16_t id) ;
 uint16_t float_to_uint(float x, float x_min, float x_max, uint8_t bits);
 float uint_to_float(int x_int, float x_min, float x_max, int bits);
 
+float reset_imu_data_range(float data);
+
 #endif // !DMMOTOR

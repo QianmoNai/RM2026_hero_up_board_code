@@ -33,7 +33,7 @@ static DaemonInstance *vision_daemon_instance; // 视觉通信看门狗实例,�
  * @param bullet_speed 当前弹速(用于弹道解算)
  * @note 这些参数会被发送给视觉,用于调整识别算法和弹道计算
  */
-void VisionSetFlag(Detect_Color_e detect_color, Work_Mode_e work_mode, Bullet_Speed_e bullet_speed)
+void VisionSetFlag(Detect_Color_e detect_color, Work_Mode_e work_mode, float bullet_speed)
 {
     // 旧版代码(已注释):
     // send_data.detect_color = detect_color;
@@ -44,7 +44,10 @@ void VisionSetFlag(Detect_Color_e detect_color, Work_Mode_e work_mode, Bullet_Sp
     // 这样做是为了避免类型转换可能带来的精度损失
     memcpy(&send_data.muzzleSpeed, &(float){bullet_speed}, sizeof(float));
     send_data.foeColor = detect_color; // 设置敌方颜色
-    send_data.muzzleSpeed = 30.0f;
+    if(bullet_speed!=0)
+    {
+        send_data.muzzleSpeed = bullet_speed;
+    }
 }
 
 /**

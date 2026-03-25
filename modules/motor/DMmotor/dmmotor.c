@@ -394,7 +394,7 @@ void DMMotorTask(void const *argument)
                     protect_flag = 0;
                 }
 
-                if (motor->measure.torque > 100) {
+                if (motor->measure.torque > 20) {
                     protect_flag_count++;
                     protect_flag = 1;
                 }

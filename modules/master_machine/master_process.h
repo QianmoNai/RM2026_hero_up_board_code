@@ -274,7 +274,7 @@ void VisionSend();
  *                                     ? COLOR_BLUE : COLOR_RED;
  *       VisionSetFlag(enemy_color, VISION_MODE_AIM, SMALL_AMU_15);
  */
-void VisionSetFlag(Detect_Color_e Detect_color, Work_Mode_e work_mode, Bullet_Speed_e bullet_speed);
+void VisionSetFlag(Detect_Color_e Detect_color, Work_Mode_e work_mode, float bullet_speed);
 
 /**
  * @brief 设置机器人当前姿态角度

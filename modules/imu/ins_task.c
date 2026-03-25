@@ -88,7 +88,7 @@ attitude_t *INS_Init(void)
     else
         return (attitude_t *)&INS.Gyro;
 
-    HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_4);
+    // HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_4);
 
     while (BMI088Init(&hspi2, 1) != BMI088_NO_ERROR)
         ;
@@ -104,11 +104,11 @@ attitude_t *INS_Init(void)
     InitQuaternion(init_quaternion);
     IMU_QuaternionEKF_Init(init_quaternion, 10, 0.001, 1000000, 1, 0);
     // imu heat init
-    PID_Init_Config_s config = {.MaxOut = 800,
+    PID_Init_Config_s config = {.MaxOut = 0,
                                 .IntegralLimit = 80,
                                 .DeadBand = 0,
-                                .Kp = 400,
-                                .Ki = 5,
+                                .Kp = 0,
+                                .Ki = 0,
                                 .Kd = 0,
                                 .Improve = 0x01}; // enable integratiaon limit
     PIDInit(&TempCtrl, &config);
@@ -184,7 +184,7 @@ void INS_Task(void)
     if ((count % 2) == 0)
     {
         // 500hz
-        IMU_Temperature_Ctrl();
+        // IMU_Temperature_Ctrl();
     }
 
     if ((count++ % 1000) == 0)

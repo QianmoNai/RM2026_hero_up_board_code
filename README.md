@@ -1,10 +1,97 @@
-# basic_framework for DM-MC02 
+**English** | [简体中文](README.zh-CN.md)
 
-为福州大学浮舟湿地战队英雄兵种上层板设计。
+# Hero upper board (DM-MC02)
 
-联系方式：QQ 2275012286
+Upper-board firmware for the hero robot of Fuzhou University's Fuzhou Wetland (浮舟湿地) RoboMaster team.
 
-以下是原来的框架说明：
+Contact: QQ 2275012286
+
+This tree is the 2026 hero **upper board** image. The CubeMX project and the Make target are both named `Basic_Framework_MC02`. The MCU is an **STM32H723VGTx** (CubeMX part `STM32H723VGT6`): Cortex-M7, three FDCAN controllers, USB CDC, and FreeRTOS. Application code sits on the inherited YueLu 2022/2023 EC `basic_framework` from Hunan University RoboMaster. The license in this repository is the MIT License, Copyright (c) 2024 LitzJ. See [LICENSE](LICENSE).
+
+The original Chinese project introduction is kept in full in [README.zh-CN.md](README.zh-CN.md), together with the same board notes in Chinese.
+
+## What this image runs
+
+`application/robot_def.h` defines `GIMBAL_BOARD` and `ROBOT_HERO`. `robot.c` selects code with `GIMBAL_BOARD`. `ONE_BOARD`, `CHASSIS_BOARD`, and `BALANCE_BOARD` are commented out in that header. With the current header, `RobotInit` calls `RobotCMDInit`, `GimbalInit`, and `ShootInit`. `ChassisInit` and `ChassisTask` are the `ONE_BOARD` / `CHASSIS_BOARD` path. `chassis.c` is still listed in the Makefile.
+
+`Core/Src/main.c` initializes the CubeMX peripherals, registers the CAN listeners and the XRobot IMU receiver described below, then calls `RobotInit()`. `osKernelStart()` runs after that. `MX_USB_DEVICE_Init()` runs from the CubeMX default task in `Core/Src/freertos.c`.
+
+`OSTaskInit` in `application/robot_task.h` creates these tasks:
+
+| Task | Period in source | Work |
+| --- | --- | --- |
+| INS | 1 ms | `INS_Init` and `INS_Task`. `GIMBAL_BOARD` defines `USE_IMU_TASK`, so this task runs the BMI088 INS path. |
+| Motor | 1 ms | `MotorControlTask`, after `DMMotorControlInit`. |
+| Daemon | 10 ms | `DaemonTask` and `BuzzerTask`. |
+| Robot | 4 ms | `RobotCMDTask`, `GimbalTask`, and `ShootTask`. |
+| UI | 1 ms delay | The referee UI call in this task is commented out. |
+
+Gimbal aiming reads `imu_data` from `modules/imu/xrobot_imu_driver.c`. `main` registers that receiver on **FDCAN3** for classic CAN IDs **0x30, 0x31, 0x33, and 0x34**. `GimbalInit` also calls `INS_Init()` and publishes that INS attitude on `gimbal_feed`. The yaw value published with it is `dmmotor_yaw2` position minus `dmmotor_yaw1` position.
+
+## Links on this board
+
+| Path | Wiring in this tree |
+| --- | --- |
+| Image-transmission remote | USART1, `TransferImageInit`. `modules/remote/transfer_image.h` defines a 21-byte frame whose first bytes are `0xA9 0x53`. The header comment says the 2026 image receiver sends that frame every 14 ms. |
+| DR16 / DT7-style remote | UART5, `RemoteControlInit`. |
+| Vision | USB virtual COM. `robot_def.h` defines `VISION_USE_VCP`. `VisionInit(&huart9)` leaves the UART handle unused in that mode and registers the USB receive callback. `RobotCMDTask` calls `VisionSend()`. |
+| Lower board | FDCAN2 `can_comm` in `RobotCMDInit`: transmit ID `0x06`, receive ID `0x05`. The gimbal board sends `Chassis_Ctrl_Cmd_s` and reads `Chassis_Upload_Data_s`. |
+
+`remote_flag` in `robot_cmd.c` starts at 0. On the image link, the right user key sets it to 1 and the left user key sets it to 2. Both user keys together toggle `stop_flag`. The image-link stop key toggles `image_flag` and writes vision mode `0x01` or `0x00`.
+
+While `stop_flag` is 0, mouse and keyboard bytes are copied from the image link. Image-link sticks replace the remote struct when the image switch is non-zero, `remote_flag` is 2, and `stop_flag` is 0. When the image switch is non-zero, `switch_left` is then set from `remote_flag`. Left switch down or middle calls `RemoteControlSet`. Left switch up calls `MouseKeySet`.
+
+In `RemoteControlSet` the right switch chooses the chassis mode sent to the lower board: up is `CHASSIS_FOLLOW_GIMBAL_YAW`, down is `CHASSIS_ROTATE`, middle is `CHASSIS_NO_FOLLOW`. That path sets the gimbal mode to `GIMBAL_GYRO_MODE`. Left switch middle, or `image_flag`, sets the vision mode byte to `0x01`. With vision `tracking == 1` and yaw/pitch error within 45 degrees, the gimbal target comes from the vision packet, using XRobot yaw and roll as the measured attitude.
+
+`HeatLimit` reads `game_progress` and `rest_heat` from the chassis upload. It returns 0 when `game_progress` is 4 and `rest_heat + 100 > 200`. Otherwise it returns 1.
+
+## Motors initialized for `GIMBAL_BOARD`
+
+`hcan1`, `hcan2`, and `hcan3` in the application are the `bsp/can/bsp_can.h` aliases of `hfdcan1`, `hfdcan2`, and `hfdcan3`. Damiao axes use `modules/motor/DMmotor`. The names below are the initializer identifiers in `application/gimbal/gimbal.c` and `application/shoot/shoot.c`.
+
+| Axis | Initializer | Bus | Transmit ID | Receive ID |
+| --- | --- | --- | --- | --- |
+| Pitch | `dm4310_pitch` | FDCAN1 | 6 | 16 |
+| Yaw 1 | `dm4310_yaw1` | FDCAN1 | 7 | 17 |
+| Yaw 2 | `dm8006_yaw2` | FDCAN2 | 8 | 18 |
+| Loader | `dm4310_loader` | FDCAN1 | 5 | 15 |
+| Left friction wheel | DJI `M3508` | FDCAN3 | 1 | `0x201` |
+| Right friction wheel | DJI `M3508` | FDCAN3 | 8 | `0x208` |
+
+For an `M3508`, `DJIMotorInit` sets the feedback ID to `0x200 + tx_id`. `main` also registers separate listeners before `RobotInit`: FDCAN1 receive `0x17` into yaw 1, `0x16` into pitch, `0x15` into the loader, and FDCAN2 receive `0x18` into yaw 2. Those callbacks write the same Damiao measure structs.
+
+`ShootTask` enables the two friction wheels and the Damiao loader when shoot mode is on. The bullet-speed switch lists `SMALL_AMU_15`, `SMALL_AMU_18`, and `SMALL_AMU_30`. The lines after that switch set both friction references to **26700**, so that fixed reference is the value passed to the motors. Single-shot mode steps the loader when both friction speeds are above 10000 and `HeatLimit()` returns 1. If loader torque is above 8 while the rollback flag is set, the loader target steps backward.
+
+`robot_def.h` still holds mechanical constants whose comments name an infantry yaw alignment (`步兵二`, encoder 5244) and a loader reduction of `36.0f`, with a comment that a hero M3508 loader would use `19.0f`. The Damiao and friction setup that `GimbalInit` and `ShootInit` register is the table above.
+
+`application/chassis/chassis.c` still contains a four-wheel M3508 chassis, a supercap on FDCAN1 (`0x061` / `0x051`), and, under `CHASSIS_BOARD`, a `can_comm` link on FDCAN1 at `0x311` / `0x312`. That chassis link is a different pair of IDs from the gimbal board's FDCAN2 link at `0x06` / `0x05`. The current header defines `GIMBAL_BOARD`, so `RobotInit` takes the gimbal path.
+
+## Build
+
+From the repository root, with the Arm GNU toolchain (`arm-none-eabi-gcc`) on `PATH`:
+
+```bash
+make
+```
+
+The Makefile target is `Basic_Framework_MC02`. Compiler flags include `-mcpu=cortex-m7 -mfpu=fpv5-d16 -mfloat-abi=hard` and `-DSTM32H723xx`. The linker script is `STM32H723XG_FLASH.ld`. Outputs are `build/Basic_Framework_MC02.elf`, `.hex`, and `.bin`. The `build/` directory is gitignored. The FreeRTOS GCC port on the Makefile source list is `Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM4F`.
+
+`.vscode/tasks.json` also has STM32-for-VSCode build and flash tasks, and a task whose command is `cmake --preset Debug`. The root of this repository contains `Makefile`. It does not contain `CMakeLists.txt` or `CMakePresets.json`. OpenOCD files in the root are `openocd.cfg` and `stm32h7x_openocd.cfg`.
+
+## Other documents in this tree
+
+These Chinese guides are the inherited framework notes. This change leaves them in place:
+
+| Path | Contents |
+| --- | --- |
+| [`.Doc/`](.Doc/) | Environment, architecture, PID, debugging, and version notes. The directory also contains `版本更替.md`. |
+| [`application/application.md`](application/application.md) | Application-layer overview. Per-app notes sit beside `cmd`, `gimbal`, `shoot`, and `chassis`. |
+| [`modules/module.md`](modules/module.md) | Module layer. Each module directory has its own note. |
+| [`bsp/bsp.md`](bsp/bsp.md) | Board-support notes. |
+
+## Inherited framework documentation
+
+The sections below are the original YueLu 2022/2023 EC `basic_framework` README, unchanged and still in Chinese. They describe that framework, including its STM32F407 infantry example, the bsp / module / app layout, the upstream workflow, and the upstream acknowledgements. The upper-board behavior of this repository is the English section above.
 
 ------
 
@@ -349,3 +436,7 @@ ST官方现在将HAL放入github维护。想要获取最新的支持，可以自
 本框架设计参考了哈尔滨工业大学（深圳）南工骁鹰🦅战队的EC_framework以及RoboMaster官方的RoboRTS-firmware🤖。姿态解算改进自哈尔滨工程大学创梦之翼🛩️的四元数EKF姿态解算。裁判系统数据解析移植了深圳大学RoboPilot2021年电控英雄开源代码。
 
 感谢2022-2023赛季跃鹿战队电控组参与新框架测试和开发的队员们，包括设计出机器人平台的机械组队员，还有一起联调的视觉组队员，以及负责拍摄、记录、宣传的运营组成员。
+
+---
+
+[English](README.md) | [简体中文](README.zh-CN.md)
